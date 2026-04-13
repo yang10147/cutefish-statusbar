@@ -1,10 +1,7 @@
-import QtQuick 2.12
-import QtQuick.Layouts 1.12
-import QtQuick.Controls 2.12
-import QtGraphicalEffects 1.0
-
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls
 import Cutefish.StatusBar 1.0
-import FishUI 1.0 as FishUI
 
 ListView {
     id: trayView
@@ -13,29 +10,22 @@ ListView {
     layoutDirection: Qt.RightToLeft
     interactive: false
     clip: true
-    spacing: FishUI.Units.smallSpacing / 2
+    spacing: 2
 
-    property real itemWidth: rootItem.iconSize + FishUI.Units.largeSpacing
+    property real itemWidth: rootItem.iconSize + 8
 
     Layout.fillHeight: true
-    Layout.preferredWidth: (itemWidth + (count - 1) * FishUI.Units.smallSpacing) * count
+    Layout.preferredWidth: count > 0 ? (itemWidth + 2) * count : 0
 
-    model: SystemTrayModel {
-        id: trayModel
-    }
+    model: SystemTrayModel { id: trayModel }
 
     moveDisplaced: Transition {
-        NumberAnimation {
-            properties: "x, y"
-            duration: 200
-            easing.type: Easing.InOutQuad
-        }
+        NumberAnimation { properties: "x,y"; duration: 200; easing.type: Easing.InOutQuad }
     }
 
     delegate: StandardItem {
         id: _trayItem
 
-        property bool darkMode: rootItem.darkMode
         property int dragItemIndex: index
         property bool dragStarted: false
 
@@ -43,21 +33,13 @@ ListView {
         height: ListView.view.height
         animationEnabled: true
 
-        onDarkModeChanged: updateTimer.restart()
-
         Drag.active: _trayItem.mouseArea.drag.active
         Drag.dragType: Drag.Automatic
         Drag.supportedActions: Qt.MoveAction
         Drag.hotSpot.x: iconItem.width / 2
         Drag.hotSpot.y: iconItem.height / 2
-
-        Drag.onDragStarted:  {
-            dragStarted = true
-        }
-
-        Drag.onDragFinished: {
-            dragStarted = false
-        }
+        Drag.onDragStarted: dragStarted = true
+        Drag.onDragFinished: dragStarted = false
 
         onPositionChanged: {
             if (_trayItem.mouseArea.pressed) {
@@ -69,60 +51,54 @@ ListView {
                 _trayItem.mouseArea.drag.target = null
             }
         }
-
-        onReleased: {
-            _trayItem.mouseArea.drag.target = null
-        }
+        onReleased: _trayItem.mouseArea.drag.target = null
 
         DropArea {
             anchors.fill: parent
-            enabled: true
-
-            onEntered: {
+            onEntered: drag => {
                 if (drag.source)
-                    trayModel.move(drag.source.dragItemIndex,
-                                   _trayItem.dragItemIndex)
+                    trayModel.move(drag.source.dragItemIndex, _trayItem.dragItemIndex)
             }
         }
 
-        Timer {
-            id: updateTimer
-            interval: 10
-            onTriggered: iconItem.updateIcon()
-        }
-
-        ColorOverlay {
-            id: iconOverlay
-            anchors.centerIn: parent
-            width: rootItem.iconSize
-            height: width
-            source: iconItem
-            color: rootItem.textColor
-            opacity: rootItem.darkMode ? 1 : 0.7
-            visible: model.canColorOverlay
-        }
-
-        FishUI.IconItem {
+        Image {
             id: iconItem
             anchors.centerIn: parent
             width: rootItem.iconSize
             height: width
-            source: model.iconName ? model.iconName : model.icon
+            source: model.iconName ? "image://icontheme/" + model.iconName : ""
+            sourceSize: Qt.size(width, height)
             antialiasing: true
             smooth: true
-            visible: !dragStarted && !iconOverlay.visible
+            visible: !dragStarted && status === Image.Ready
         }
 
-        onClicked: {
-            var pos = trayModel.popupPosition(_trayItem, mouse.x, mouse.y)
+        // 图标加载失败时显示文字缩写（fallback）
+        Rectangle {
+            anchors.centerIn: parent
+            width: rootItem.iconSize
+            height: width
+            radius: 3
+            color: Qt.rgba(1, 1, 1, 0.15)
+            visible: !dragStarted && iconItem.status !== Image.Ready
 
-            if (mouse.button === Qt.LeftButton) {
-                trayModel.leftButtonClick(model.id, pos.x, pos.y)
-            } else if (mouse.button === Qt.RightButton) {
-                trayModel.rightButtonClick(model.id, _trayItem, pos.x, pos.y)
-            } else if (mouse.button === Qt.MiddleButton) {
-                trayModel.middleButtonClick(model.id, pos.x, pos.y)
+            Text {
+                anchors.centerIn: parent
+                text: (model.title || "?").charAt(0).toUpperCase()
+                color: rootItem.textColor
+                font.pixelSize: parent.width * 0.6
+                font.bold: true
             }
+        }
+
+        onClicked: mouse => {
+            var pos = trayModel.popupPosition(_trayItem, mouse.x, mouse.y)
+            if (mouse.button === Qt.LeftButton)
+                trayModel.leftButtonClick(model.id, pos.x, pos.y)
+            else if (mouse.button === Qt.RightButton)
+                trayModel.rightButtonClick(model.id, _trayItem, pos.x, pos.y)
+            else if (mouse.button === Qt.MiddleButton)
+                trayModel.middleButtonClick(model.id, pos.x, pos.y)
         }
 
         popupText: model.toolTip ? model.toolTip : model.title

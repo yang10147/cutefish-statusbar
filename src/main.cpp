@@ -1,25 +1,10 @@
-/*
- * Copyright (C) 2021 CutefishOS Team.
- *
- * Author:     cutefishos <cutefishos@foxmail.com>
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
- */
-
 #include <QApplication>
 #include <QTranslator>
 #include <QLocale>
+#include <QFile>
+#include <QQmlEngine>
+#include <QQuickImageProvider>
+#include <QIcon>
 
 #include "statusbar.h"
 #include "controlcenterdialog.h"
@@ -29,14 +14,27 @@
 #include "poweractions.h"
 #include "notifications.h"
 #include "backgroundhelper.h"
-
 #include "appearance.h"
 #include "brightness.h"
 #include "battery.h"
+#include "volume.h"
+
+class IconThemeProvider : public QQuickImageProvider
+{
+public:
+    IconThemeProvider() : QQuickImageProvider(QQuickImageProvider::Pixmap) {}
+    QPixmap requestPixmap(const QString &id, QSize *size, const QSize &requestedSize) override
+    {
+        int w = requestedSize.width() > 0 ? requestedSize.width() : 32;
+        int h = requestedSize.height() > 0 ? requestedSize.height() : 32;
+        if (size) *size = QSize(w, h);
+        QIcon icon = QIcon::fromTheme(id);
+        return icon.pixmap(w, h);
+    }
+};
 
 int main(int argc, char *argv[])
 {
-    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication app(argc, argv);
 
     const char *uri = "Cutefish.StatusBar";
@@ -50,26 +48,29 @@ int main(int argc, char *argv[])
     qmlRegisterType<PowerActions>(uri, 1, 0, "PowerActions");
     qmlRegisterType<Notifications>(uri, 1, 0, "Notifications");
     qmlRegisterType<BackgroundHelper>(uri, 1, 0, "BackgroundHelper");
+    qmlRegisterSingletonType<VolumeManager>(uri, 1, 0, "VolumeManager",
+        [](QQmlEngine *, QJSEngine *) -> QObject * {
+            return VolumeManager::self();
+        });
 
-    QString qmFilePath = QString("%1/%2.qm").arg("/usr/share/cutefish-statusbar/translations/").arg(QLocale::system().name());
+    QString qmFilePath = QStringLiteral("/usr/share/cutefish-statusbar/translations/%1.qm")
+                         .arg(QLocale::system().name());
     if (QFile::exists(qmFilePath)) {
         QTranslator *translator = new QTranslator(QApplication::instance());
-        if (translator->load(qmFilePath)) {
+        if (translator->load(qmFilePath))
             QGuiApplication::installTranslator(translator);
-        } else {
+        else
             translator->deleteLater();
-        }
     }
 
     StatusBar bar;
+    bar.engine()->addImageProvider(QStringLiteral("icontheme"), new IconThemeProvider);
 
-    if (!QDBusConnection::sessionBus().registerService("com.cutefish.Statusbar")) {
+    if (!QDBusConnection::sessionBus().registerService(QStringLiteral("com.cutefish.Statusbar")))
         return -1;
-    }
 
-    if (!QDBusConnection::sessionBus().registerObject("/Statusbar", &bar)) {
+    if (!QDBusConnection::sessionBus().registerObject(QStringLiteral("/Statusbar"), &bar))
         return -1;
-    }
 
     return app.exec();
 }

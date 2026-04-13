@@ -1,33 +1,21 @@
 /*
  * Copyright (C) 2021 CutefishOS Team.
  *
- * Author:     cutefishos <cutefishos@foxmail.com>
- *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 3 of the License, or
  * any later version.
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ * Wayland 移植改动：
+ * 原实现依赖 com.cutefish.Settings /Audio DBus 接口，该接口从未实现。
+ * 改为直接调用 pactl 命令行，与 cutefish-settings Sound 页面使用同一音频栈。
  */
 
 #include "volume.h"
 
-#include <QDBusConnection>
-#include <QDBusInterface>
-#include <QDBusReply>
-#include <QDBusServiceWatcher>
-#include <QDBusPendingCall>
-
-static const QString Service = "com.cutefish.Settings";
-static const QString ObjectPath = "/Audio";
-static const QString Interface = "com.cutefish.Audio";
+#include <QProcess>
+#include <QRegularExpression>
+#include <QTimer>
 
 static VolumeManager *SELF = nullptr;
 
@@ -35,89 +23,29 @@ VolumeManager *VolumeManager::self()
 {
     if (!SELF)
         SELF = new VolumeManager;
-
     return SELF;
 }
 
 VolumeManager::VolumeManager(QObject *parent)
     : QObject(parent)
-    , m_isValid(false)
+    , m_isValid(true)   // pactl 始终可用，直接标记 valid
     , m_isMute(false)
-    , m_volume(0)
+    , m_volume(50)
 {
-    QDBusServiceWatcher *watcher = new QDBusServiceWatcher(this);
-    watcher->setConnection(QDBusConnection::sessionBus());
-    watcher->addWatchedService(Service);
+    // 启动时读取当前状态
+    refreshStatus();
 
-    init();
-
-    connect(watcher, &QDBusServiceWatcher::serviceRegistered, this, &VolumeManager::init);
+    // 每 2 秒同步一次（捕获外部音量变化，如媒体键）
+    QTimer *timer = new QTimer(this);
+    timer->setInterval(2000);
+    timer->setSingleShot(false);
+    connect(timer, &QTimer::timeout, this, &VolumeManager::refreshStatus);
+    timer->start();
 }
 
-bool VolumeManager::isValid() const
-{
-    return m_isValid;
-}
-
-void VolumeManager::initStatus()
-{
-    QDBusInterface iface(Service, ObjectPath, Interface, QDBusConnection::sessionBus(), this);
-
-    m_isValid = iface.isValid() && !iface.lastError().isValid();
-
-    if (m_isValid) {
-        int volume = iface.property("volume").toInt();
-        bool mute = iface.property("mute").toBool();
-
-        if (m_volume != volume) {
-            m_volume = volume;
-            emit volumeChanged();
-        }
-
-        if (m_isMute != mute) {
-            m_isMute = mute;
-            emit muteChanged();
-        }
-    }
-
-    emit validChanged();
-}
-
-void VolumeManager::connectDBusSignals()
-{
-    QDBusInterface iface(Service, ObjectPath, Interface, QDBusConnection::sessionBus(), this);
-
-    if (iface.isValid()) {
-        QDBusConnection::sessionBus().connect(Service, ObjectPath, Interface, "volumeChanged",
-                                              this, SLOT(onDBusVolumeChanged(int)));
-        QDBusConnection::sessionBus().connect(Service, ObjectPath, Interface, "muteChanged",
-                                              this, SLOT(onDBusMuteChanged(bool)));
-    }
-}
-
-void VolumeManager::onDBusVolumeChanged(int volume)
-{
-    if (m_volume != volume) {
-        m_volume = volume;
-        emit volumeChanged();
-    }
-}
-
-void VolumeManager::onDBusMuteChanged(bool mute)
-{
-    if (m_isMute != mute) {
-        m_isMute = mute;
-        emit muteChanged();
-
-        // Need to update the icon.
-        emit volumeChanged();
-    }
-}
-
-int VolumeManager::volume() const
-{
-    return m_volume;
-}
+bool VolumeManager::isValid() const { return m_isValid; }
+bool VolumeManager::isMute()  const { return m_isMute;  }
+int  VolumeManager::volume()  const { return m_volume;  }
 
 QString VolumeManager::iconName() const
 {
@@ -131,40 +59,76 @@ QString VolumeManager::iconName() const
         return QStringLiteral("audio-volume-high-symbolic");
 }
 
-void VolumeManager::toggleMute()
+// pactl get-sink-volume @DEFAULT_SINK@ の出力例：
+//   Volume: front-left: 39322 /  60% / -13.06 dB,   front-right: ...
+void VolumeManager::refreshStatus()
 {
-    QDBusInterface iface(Service, ObjectPath, Interface, QDBusConnection::sessionBus(), this);
+    // --- 音量 ---
+    QProcess *pv = new QProcess(this);
+    connect(pv, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, pv](int, QProcess::ExitStatus) {
+        QString out = pv->readAllStandardOutput();
+        pv->deleteLater();
 
-    if (iface.isValid()) {
-        iface.call("toggleMute");
+        // 取第一个百分数
+        QRegularExpression re(R"((\d+)%)");
+        auto m = re.match(out);
+        if (m.hasMatch()) {
+            int vol = m.captured(1).toInt();
+            if (m_volume != vol) {
+                m_volume = vol;
+                emit volumeChanged();
+            }
+        }
+    });
+    pv->start("pactl", {"get-sink-volume", "@DEFAULT_SINK@"});
+
+    // --- 静音 ---
+    QProcess *pm = new QProcess(this);
+    connect(pm, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, pm](int, QProcess::ExitStatus) {
+        QString out = pm->readAllStandardOutput().trimmed();
+        pm->deleteLater();
+
+        // 输出为 "yes" 或 "no"
+        bool mute = out.contains("yes");
+        if (m_isMute != mute) {
+            m_isMute = mute;
+            emit muteChanged();
+            emit volumeChanged(); // 更新图标
+        }
+    });
+    pm->start("pactl", {"get-sink-mute", "@DEFAULT_SINK@"});
+}
+
+void VolumeManager::setVolume(int value)
+{
+    value = qBound(0, value, 100);
+    QProcess::startDetached("pactl",
+        {"set-sink-volume", "@DEFAULT_SINK@", QString::number(value) + "%"});
+    // 乐观更新，不等 2 秒轮询
+    if (m_volume != value) {
+        m_volume = value;
+        emit volumeChanged();
     }
 }
 
 void VolumeManager::setMute(bool mute)
 {
-    QDBusInterface iface(Service, ObjectPath, Interface, QDBusConnection::sessionBus(), this);
-
-    if (iface.isValid()) {
-        iface.call("setMute", QVariant::fromValue(mute));
+    QProcess::startDetached("pactl",
+        {"set-sink-mute", "@DEFAULT_SINK@", mute ? "1" : "0"});
+    if (m_isMute != mute) {
+        m_isMute = mute;
+        emit muteChanged();
+        emit volumeChanged();
     }
 }
 
-void VolumeManager::setVolume(int value)
+void VolumeManager::toggleMute()
 {
-    QDBusInterface iface(Service, ObjectPath, Interface, QDBusConnection::sessionBus(), this);
-
-    if (iface.isValid()) {
-        iface.call("setVolume", QVariant::fromValue(value));
-    }
+    setMute(!m_isMute);
 }
 
-void VolumeManager::init()
-{
-    initStatus();
-    connectDBusSignals();
-}
-
-bool VolumeManager::isMute() const
-{
-    return m_isMute;
-}
+// 以下槽函数保留签名（头文件声明），实现为空（不再走 DBus）
+void VolumeManager::onDBusVolumeChanged(int) {}
+void VolumeManager::onDBusMuteChanged(bool)  {}

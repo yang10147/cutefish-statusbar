@@ -1,26 +1,14 @@
 /*
  * Copyright (C) 2021 CutefishOS Team.
  *
- * Author:     cutefishos <cutefishos@foxmail.com>
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ * Wayland 移植改动：去掉 DBus 依赖，改用 pactl 命令行。
  */
 
 #ifndef VOLUMEMANAGER_H
 #define VOLUMEMANAGER_H
 
 #include <QObject>
+#include <QTimer>
 
 class VolumeManager : public QObject
 {
@@ -38,7 +26,6 @@ public:
     bool isValid() const;
     bool isMute() const;
     int volume() const;
-
     QString iconName() const;
 
     Q_INVOKABLE void toggleMute();
@@ -50,12 +37,8 @@ signals:
     void muteChanged();
     void volumeChanged();
 
-private:
-    void init();
-    void initStatus();
-    void connectDBusSignals();
-
 private slots:
+    void refreshStatus();
     void onDBusVolumeChanged(int volume);
     void onDBusMuteChanged(bool mute);
 
