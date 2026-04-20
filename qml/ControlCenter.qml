@@ -27,6 +27,7 @@ ControlCenterDialog {
     Appearance { id: appearance }
     Notifications { id: notifications }
     Brightness { id: brightness }
+    ProcessProvider { id: localProcess }
 
     // VolumeManager 单例，通过 DBus 连接 cutefish-core/settings-daemon
     property int volumeValue: VolumeManager.isValid ? VolumeManager.volume : 50
@@ -94,7 +95,7 @@ ControlCenterDialog {
             ToolButton {
                 text: "⚙"
                 font.pointSize: 14
-                onClicked: { control.visible = false; process.startDetached("cutefish-settings", []) }
+                onClicked: { control.visible = false; localProcess.startDetached("cutefish-settings", []) }
             }
         }
 
@@ -203,7 +204,7 @@ ControlCenterDialog {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: { control.visible = false; process.startDetached("cutefish-screenshot", ["-d", "500"]) }
+                        onClicked: { control.visible = false; localProcess.startDetached("cutefish-screenshot", ["-d", "500"]) }
                     }
                 }
             }

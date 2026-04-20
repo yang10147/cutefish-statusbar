@@ -9,6 +9,7 @@
 #include <QDBusConnection>
 #include <QApplication>
 #include <QSettings>
+#include <QDir>
 #include <QScreen>
 
 #include <LayerShellQt/Window>
@@ -31,7 +32,7 @@ StatusBar::StatusBar(QQuickView *parent)
     anchors.setFlag(LayerShellQt::Window::AnchorRight);
     layerShell->setAnchors(anchors);
     layerShell->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
-    layerShell->setExclusiveZone(25);
+    // exclusiveZone 在 updateGeometry() 里动态设置
 
     new StatusbarAdaptor(this);
     new AppMenu(this);
@@ -55,6 +56,17 @@ StatusBar::StatusBar(QQuickView *parent)
 QRect StatusBar::screenRect() { return m_screenRect; }
 bool StatusBar::twentyFourTime() { return m_twentyFourTime; }
 
+QString StatusBar::wallpaperPath()
+{
+    QSettings themeConf(QDir::homePath() + "/.config/cutefishos/theme.conf",
+                        QSettings::IniFormat);
+    themeConf.beginGroup("General");
+    QString wp = themeConf.value("Wallpaper",
+        "/usr/share/backgrounds/cutefishos/wallpaper-7.jpg").toString();
+    themeConf.endGroup();
+    return wp;
+}
+
 void StatusBar::setBatteryPercentage(bool enabled)
 {
     Battery::self()->setShowPercentage(enabled);
@@ -75,13 +87,19 @@ void StatusBar::updateGeometry()
         m_screenRect = rect;
         emit screenRectChanged();
     }
-    setGeometry(QRect(rect.x(), rect.y(), rect.width(), 25));
+    const int barHeight = 25;
+    setGeometry(QRect(rect.x(), rect.y(), rect.width(), barHeight));
+    // exclusiveZone 单位与 LayerShell 协议一致：用逻辑像素
+    // 乘以 devicePixelRatio() 兼容将物理像素上报给 compositor 的版本
+    auto *layerShell = LayerShellQt::Window::get(this);
+    if (layerShell)
+        layerShell->setExclusiveZone(barHeight);  // 逻辑像素，compositor 自行处理 DPR
     updateViewStruts();
 }
 
 void StatusBar::updateViewStruts()
 {
-    // exclusiveZone 已在构造函数里设好，这里无需重复设置
+    // exclusiveZone 已在 updateGeometry() 里动态设置，此处留空
 }
 
 void StatusBar::initState() {}

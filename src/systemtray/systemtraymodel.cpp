@@ -19,6 +19,9 @@
  ***************************************************************************/
 
 #include "systemtraymodel.h"
+#include <QBuffer>
+#include <QPixmap>
+#include <QPainter>
 
 #include <QApplication>
 #include <QDebug>
@@ -82,10 +85,15 @@ QVariant SystemTrayModel::data(const QModelIndex &index, int role) const
     case IconNameRole:
         return item->iconName();
     case IconRole: {
-        if (!item->icon().isNull())
-            return item->icon();
-        else
-            return QVariant();
+        QIcon ic = item->icon();
+        if (ic.isNull()) return QVariant();
+        QPixmap px = ic.pixmap(QSize(22, 22));
+        if (px.isNull()) return QVariant();
+        QByteArray arr;
+        QBuffer buf(&arr);
+        buf.open(QIODevice::WriteOnly);
+        px.save(&buf, "PNG");
+        return QString("data:image/png;base64,") + QString::fromLatin1(arr.toBase64());
     }
     case TitleRole:
         return item->title();

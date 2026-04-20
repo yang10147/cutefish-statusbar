@@ -32,13 +32,18 @@ Item {
             background.color = color
             rootItem.darkMode = dark
         }
+
+        Component.onCompleted: {
+            var wp = StatusBar.wallpaperPath
+            if (wp !== "") bgHelper.setBackgound(wp)
+        }
     }
 
     Rectangle {
         id: background
         anchors.fill: parent
-        color: "#1A1A1A"
-        opacity: 0.55
+        color: "#E8E8E8"
+        opacity: 0.70
     }
 
     RowLayout {

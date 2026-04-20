@@ -55,7 +55,13 @@ Appearance::Appearance(QObject *parent)
         m_fontPointSize = m_interface.property("systemFontPointSize").toInt();
 
         connect(&m_interface, SIGNAL(darkModeDimsWallpaerChanged()), this, SIGNAL(dimsWallpaperChanged()));
+        connect(&m_interface, SIGNAL(darkModeChanged()), this, SIGNAL(darkModeChanged()));
     }
+}
+
+bool Appearance::isDarkMode() const
+{
+    return m_interface.property("isDarkMode").toBool();
 }
 
 void Appearance::switchDarkMode(bool darkMode)

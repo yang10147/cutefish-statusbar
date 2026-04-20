@@ -4,7 +4,9 @@
 #include <QFile>
 #include <QQmlEngine>
 #include <QQuickImageProvider>
-#include <QIcon>
+#include <QDir>
+#include <QFileInfo>
+#include <QSettings>
 
 #include "statusbar.h"
 #include "controlcenterdialog.h"
@@ -14,6 +16,7 @@
 #include "poweractions.h"
 #include "notifications.h"
 #include "backgroundhelper.h"
+#include "processprovider.h"
 #include "appearance.h"
 #include "brightness.h"
 #include "battery.h"
@@ -22,14 +25,52 @@
 class IconThemeProvider : public QQuickImageProvider
 {
 public:
-    IconThemeProvider() : QQuickImageProvider(QQuickImageProvider::Pixmap) {}
-    QPixmap requestPixmap(const QString &id, QSize *size, const QSize &requestedSize) override
+    IconThemeProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+    QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override
     {
-        int w = requestedSize.width() > 0 ? requestedSize.width() : 32;
+        int w = requestedSize.width()  > 0 ? requestedSize.width()  : 32;
         int h = requestedSize.height() > 0 ? requestedSize.height() : 32;
         if (size) *size = QSize(w, h);
-        QIcon icon = QIcon::fromTheme(id);
-        return icon.pixmap(w, h);
+
+        QString path;
+        QStringList baseDirs = {QDir::homePath() + "/.local/share/icons",
+                                "/usr/share/icons"};
+        QSettings cfg(QDir::homePath() + "/.config/cutefishos/theme.conf",
+                       QSettings::IniFormat);
+        QString theme = cfg.value("IconTheme", "hicolor").toString();
+        for (const QString &base : {theme, QString("hicolor")}) {
+            for (const QString &bd : baseDirs) {
+                for (const QString &sub : {
+                                           QString("%1x%1/apps").arg(w),
+                                           QString("%1x%1/status").arg(w),
+                                           QString("%1x%1/devices").arg(w),
+                                           QString("%1x%1/actions").arg(w),
+                                           QString("scalable/apps"),
+                                           QString("scalable/status"),
+                                           QString("scalable/devices"),
+                                           QString("scalable/actions"),
+                                           QString("status/symbolic"),
+                                           QString("devices/symbolic"),
+                                           QString("actions/symbolic"),
+                                           QString("apps/scalable"),
+                                           QString("status/%1").arg(w),
+                                           QString("devices/%1").arg(w)
+                                           }) {
+                    for (const QString &ext : {"svg","png","xpm"}) {
+                        QString p = bd+"/"+base+"/"+sub+"/"+id+"."+ext;
+                        if (QFileInfo::exists(p)) { path = p; break; }
+                    }
+                    if (!path.isEmpty()) break;
+                }
+                if (!path.isEmpty()) break;
+            }
+            if (!path.isEmpty()) break;
+        }
+
+        if (path.isEmpty()) return QImage();
+        QImage img(path);
+        if (img.isNull()) return QImage();
+        return img.scaled(w, h, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
 };
 
@@ -48,6 +89,7 @@ int main(int argc, char *argv[])
     qmlRegisterType<PowerActions>(uri, 1, 0, "PowerActions");
     qmlRegisterType<Notifications>(uri, 1, 0, "Notifications");
     qmlRegisterType<BackgroundHelper>(uri, 1, 0, "BackgroundHelper");
+    qmlRegisterType<ProcessProvider>(uri, 1, 0, "ProcessProvider");
     qmlRegisterSingletonType<VolumeManager>(uri, 1, 0, "VolumeManager",
         [](QQmlEngine *, QJSEngine *) -> QObject * {
             return VolumeManager::self();

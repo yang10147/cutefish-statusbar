@@ -32,12 +32,14 @@ class Appearance : public QObject
     Q_PROPERTY(int dockDirection READ dockDirection WRITE setDockDirection NOTIFY dockDirectionChanged)
     Q_PROPERTY(int fontPointSize READ fontPointSize WRITE setFontPointSize NOTIFY fontPointSizeChanged)
     Q_PROPERTY(bool dimsWallpaper READ dimsWallpaper WRITE setDimsWallpaper NOTIFY dimsWallpaperChanged)
+    Q_PROPERTY(bool isDarkMode READ isDarkMode NOTIFY darkModeChanged)
     Q_PROPERTY(double devicePixelRatio READ devicePixelRatio WRITE setDevicePixelRatio NOTIFY devicePixelRatioChanged)
 
 public:
     explicit Appearance(QObject *parent = nullptr);
 
     Q_INVOKABLE void switchDarkMode(bool darkMode);
+    bool isDarkMode() const;
 
     bool dimsWallpaper() const;
     Q_INVOKABLE void setDimsWallpaper(bool value);
@@ -64,6 +66,7 @@ signals:
     void dockDirectionChanged();
     void fontPointSizeChanged();
     void dimsWallpaperChanged();
+    void darkModeChanged();
     void devicePixelRatioChanged();
 
 private:
